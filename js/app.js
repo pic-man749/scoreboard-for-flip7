@@ -56,7 +56,7 @@
   let current = store.get(KEY.current, null);
   let history = store.get(KEY.history, []);
   if (!Array.isArray(history)) history = [];
-  const prefs = Object.assign({ sort: 'rank', tab: 'board' }, store.get(KEY.prefs, {}));
+  const prefs = Object.assign({ sort: 'rank', tab: 'board', inputMode: 'cards' }, store.get(KEY.prefs, {}));
 
   const ui = {
     view: current ? 'game' : 'home',
@@ -96,7 +96,7 @@
   }
 
   // ================= 得点計算 =================
-  const newEntry = () => ({ mode: 'cards', nums: [], mods: [], x2: false, bust: false, direct: null });
+  const newEntry = () => ({ mode: prefs.inputMode, nums: [], mods: [], x2: false, bust: false, direct: null });
 
   /** 数字カード合計 →(×2)→ +修正 → フリップ7ボーナス(+15) */
   function scoreOf(e) {
@@ -1037,7 +1037,7 @@
       // 計算機シート
       case 'sheet-backdrop': if (ev.target === el) closeSheet(); break;
       case 'close-sheet': closeSheet(); break;
-      case 'mode': ui.sheet.entry.mode = el.dataset.v; renderSheet(); break;
+      case 'mode': ui.sheet.entry.mode = prefs.inputMode = el.dataset.v; savePrefs(); renderSheet(); break;
       case 'num': {
         const e = ui.sheet.entry;
         const n = Number(el.dataset.n);
