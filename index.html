@@ -7,7 +7,10 @@
   <meta name="description" content="カードゲーム「フリップ7」の得点を記録するWebアプリ。データはブラウザに自動保存されます。">
   <title>スコアボード for フリップ7</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="manifest" href="manifest.json">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="スコアボード">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" rel="stylesheet">
@@ -19,5 +22,8 @@
   <div id="dialog"></div>
   <div id="toast" role="status" aria-live="polite"></div>
   <script src="js/app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {}); // file:// では登録できないので無視
+  </script>
 </body>
 </html>
