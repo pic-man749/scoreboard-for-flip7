@@ -516,3 +516,23 @@ table.matrix { border-collapse: separate; border-spacing: 0; min-width: 100%; fo
 }
 .ncard[aria-disabled="true"] { opacity: .35; box-shadow: 0 1px 0 var(--ink); }
 .menu button:disabled { opacity: .4; }
+
+/* ---------- 1枚ずつ入力 ---------- */
+.live-pad { padding: 14px; }
+.live-prompt { display: flex; flex-direction: column; gap: 2px; margin-bottom: 12px; }
+.live-prompt b { font-size: 1.15rem; }
+.act-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-bottom: 14px; }
+.acard {
+  min-height: 50px; padding: 4px; border-radius: 10px; border: 2.5px solid var(--ink);
+  font-weight: 800; font-size: .82rem; line-height: 1.2; color: var(--ink);
+  box-shadow: 0 3px 0 var(--ink); transition: transform .1s, box-shadow .1s;
+}
+.live-pad .acard:active, .live-pad .mcard:active, .live-pad .ncard:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
+.acard.freeze { background: var(--sky); }
+.acard.flip3 { background: var(--yellow); }
+.acard.sc { background: var(--red); color: var(--white); }
+.mcard[aria-disabled="true"] { opacity: .35; box-shadow: 0 1px 0 var(--ink); }
+.pick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rentry.now { outline: 4px solid var(--yellow); outline-offset: 2px; }
+.rentry.out { opacity: .72; }
+.rentry .nm .pill { font-size: .68rem; padding: 0 6px; }

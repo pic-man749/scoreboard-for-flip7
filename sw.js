@@ -1,4 +1,4 @@
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = `SB4F7-${VERSION}`;
 const FILES = ['./', 'index.html', 'css/style.css', 'js/app.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 

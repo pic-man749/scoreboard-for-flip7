@@ -56,7 +56,7 @@
   let current = store.get(KEY.current, null);
   let history = store.get(KEY.history, []);
   if (!Array.isArray(history)) history = [];
-  const prefs = Object.assign({ sort: 'rank', tab: 'board', inputMode: 'cards' }, store.get(KEY.prefs, {}));
+  const prefs = Object.assign({ sort: 'rank', tab: 'board', inputMode: 'cards', roundMode: 'player' }, store.get(KEY.prefs, {}));
 
   const ui = {
     view: current ? 'game' : 'home',
@@ -450,7 +450,7 @@
 
       <div class="actionbar"><div class="actionbar-inner">
         <button class="btn primary grow" data-act="go-round">
-          ${ICON.edit}${g.draft ? (isEdit ? `ラウンド${g.draft.editIndex + 1}の修正を続ける` : `入力を続ける（${draftCount}/${g.players.length}）`) : `ラウンド${r + 1}の得点を入力`}
+          ${ICON.edit}${g.draft ? (isEdit ? `ラウンド${g.draft.editIndex + 1}の修正を続ける` : (g.draft.live ? '1枚ずつ入力を続ける' : `入力を続ける（${draftCount}/${g.players.length}）`)) : `ラウンド${r + 1}の得点を入力`}
         </button>
       </div></div>`;
   }
@@ -524,6 +524,17 @@
     saveCurrent();
   }
 
+  const cardChips = (e) => [...e.nums].sort((a, b) => a - b).map((n) => `<span class="mc" style="background:${NUM_COLORS[n]}">${n}</span>`).join('')
+    + (e.x2 ? '<span class="mc x2">×2</span>' : '')
+    + [...e.mods].sort((a, b) => a - b).map((m) => `<span class="mc mod">+${m}</span>`).join('')
+    + (isFlip7(e) ? '<span class="pill" style="margin-left:4px">★フリップ7</span>' : '');
+
+  const roundModeTabs = (mode) => `
+      <div class="tabs" role="tablist">
+        <button class="${mode === 'player' ? 'on' : ''}" data-act="round-mode" data-v="player">プレイヤーごとに入力</button>
+        <button class="${mode === 'live' ? 'on' : ''}" data-act="round-mode" data-v="live">1枚ずつ入力</button>
+      </div>`;
+
   function viewRound() {
     const g = current;
     const d = g.draft;
@@ -537,6 +548,7 @@
         <h1>ラウンド${ri + 1}${d.editIndex != null ? 'を修正' : ''}</h1>
         <span class="icon-spacer"></span>
       </header>
+      ${d.editIndex == null ? roundModeTabs('player') : ''}
       <p class="progress-text">プレイヤーをタップして得点を入力（${done}/${order.length}人 入力済み）</p>
       <div class="round-list">
         ${order.map((p, i) => {
@@ -548,10 +560,7 @@
             if (e.bust) score = '<span class="score bust">バースト</span>';
             else score = `<span class="score">${scoreOf(e)}</span>`;
             if (e.mode === 'cards') {
-              detail = [...e.nums].sort((a, b) => a - b).map((n) => `<span class="mc" style="background:${NUM_COLORS[n]}">${n}</span>`).join('')
-                + (e.x2 ? '<span class="mc x2">×2</span>' : '')
-                + [...e.mods].sort((a, b) => a - b).map((m) => `<span class="mc mod">+${m}</span>`).join('')
-                + (isFlip7(e) ? '<span class="pill" style="margin-left:4px">★フリップ7</span>' : '');
+              detail = cardChips(e);
             } else if (!e.bust) {
               detail = '<span class="muted">直接入力</span>';
             }
@@ -662,6 +671,165 @@
     return null;
   }
 
+  // ================= 1枚ずつ入力（ラウンドをカード1枚ごとに進める） =================
+  const ACTIONS = { freeze: 'フリーズ', flip3: 'フリップスリー', sc: 'セカンドチャンス' };
+
+  function newLive(g, ri) {
+    const order = turnOrder(g, ri).map((p) => p.id);
+    const players = {};
+    order.forEach((id) => { players[id] = { nums: [], mods: [], x2: false, sc: false, status: 'active' }; });
+    // tasks: 未解決の処理のスタック。{type:'choose', card, chooser} = 対象選び / {type:'flip3', target, left, queue} = 3枚引き
+    return { order, turn: 0, players, tasks: [], advance: false, done: false, undo: [] };
+  }
+
+  const liveEntry = (p) => ({ mode: 'cards', nums: p.nums, mods: p.mods, x2: p.x2, bust: p.status === 'bust', direct: null });
+  const liveActive = (lv) => lv.order.filter((id) => lv.players[id].status === 'active');
+  const liveTop = (lv) => lv.tasks[lv.tasks.length - 1];
+  const liveRecipient = (lv) => (liveTop(lv)?.type === 'flip3' ? liveTop(lv).target : lv.order[lv.turn]);
+  const liveTargets = (lv, t) => liveActive(lv).filter((id) => t.card !== 'sc' || (id !== t.chooser && !lv.players[id].sc));
+
+  /** カード1枚を受け取る人に適用する。card: {kind:'num'|'mod'|'x2'|'act', v} */
+  function liveDraw(lv, card) {
+    const top = liveTop(lv);
+    const inF3 = top?.type === 'flip3';
+    const id = inF3 ? top.target : lv.order[lv.turn];
+    const p = lv.players[id];
+    if (!inF3) lv.advance = true;
+    if (card.kind === 'num') {
+      if (!p.nums.includes(card.v)) p.nums.push(card.v);
+      else if (p.sc) p.sc = false; // セカンドチャンスで重複カードと一緒に捨てる
+      else p.status = 'bust';
+      if (p.nums.length >= 7) p.status = 'flip7';
+    } else if (card.kind === 'mod') p.mods.push(card.v);
+    else if (card.kind === 'x2') p.x2 = true;
+    else if (card.v === 'sc' && !p.sc) p.sc = true;
+    else if (inF3 && card.v !== 'sc') top.queue.push(card.v); // 3枚引きの途中のアクションは引き終えてから解決
+    else lv.tasks.push({ type: 'choose', card: card.v, chooser: id });
+    if (inF3) top.left--;
+  }
+
+  function liveChoose(lv, target) {
+    const t = lv.tasks.pop();
+    if (t.card === 'freeze') lv.players[target].status = 'stay';
+    else if (t.card === 'flip3') lv.tasks.push({ type: 'flip3', target, left: 3, queue: [] });
+    else lv.players[target].sc = true;
+  }
+
+  /** 自動で決まる処理（3枚引きの終了、渡せないセカンドチャンス、手番の移動、ラウンド終了）を進める */
+  function liveSettle(lv) {
+    for (;;) {
+      if (lv.order.some((id) => lv.players[id].status === 'flip7') || !liveActive(lv).length) {
+        lv.order.forEach((id) => { if (lv.players[id].status === 'active') lv.players[id].status = 'stay'; });
+        lv.tasks = [];
+        lv.done = true;
+        return;
+      }
+      const top = liveTop(lv);
+      if (!top) break;
+      if (top.type === 'flip3') {
+        if (lv.players[top.target].status !== 'active') { lv.tasks.pop(); continue; }
+        if (top.left > 0) break;
+        lv.tasks.pop();
+        [...top.queue].reverse().forEach((c) => lv.tasks.push({ type: 'choose', card: c, chooser: top.target }));
+        continue;
+      }
+      if (!liveTargets(lv, top).length) { lv.tasks.pop(); continue; } // 渡す相手がいないセカンドチャンスは捨てる
+      break;
+    }
+    if (lv.tasks.length || !lv.advance) return;
+    lv.advance = false;
+    const n = lv.order.length;
+    for (let k = 1; k <= n; k++) {
+      const i = (lv.turn + k) % n;
+      if (lv.players[lv.order[i]].status === 'active') { lv.turn = i; return; }
+    }
+  }
+
+  function liveDo(fn) {
+    const lv = current.draft.live;
+    const { undo, ...snapshot } = lv;
+    undo.push(clone(snapshot));
+    if (undo.length > 300) undo.shift();
+    fn(lv);
+    liveSettle(lv);
+    saveCurrent();
+    render();
+  }
+
+  /** 1枚ずつ入力の結果をプレイヤーごとの得点データに移す。all=false なら何か持っている人だけ */
+  function liveToScores(all) {
+    const d = current.draft;
+    d.live.order.forEach((id) => {
+      const p = d.live.players[id];
+      if (all || p.nums.length || p.mods.length || p.x2 || p.status === 'bust') d.scores[id] = liveEntry(p);
+    });
+    delete d.live;
+  }
+
+  function viewLive() {
+    const g = current;
+    const lv = g.draft.live;
+    const ri = g.rounds.length;
+    const nameOf = (id) => esc(g.players.find((p) => p.id === id).name);
+    const top = liveTop(lv);
+    const rid = liveRecipient(lv);
+    const rp = lv.players[rid];
+    let panel;
+    if (lv.done) {
+      panel = `
+        <div class="live-prompt"><b>ラウンド終了</b><span class="muted">内容を確認して確定してください</span></div>
+        <button class="btn primary block" data-act="live-finish">得点を確認する</button>`;
+    } else if (top?.type === 'choose') {
+      panel = `
+        <div class="live-prompt"><b>${ACTIONS[top.card]}を誰に？</b><span class="muted">選ぶ人：${nameOf(top.chooser)}</span></div>
+        <div class="pick-grid">${liveTargets(lv, top).map((id) => `<button class="btn small" data-act="live-target" data-pid="${id}">${nameOf(id)}</button>`).join('')}</div>`;
+    } else {
+      const inF3 = top?.type === 'flip3';
+      const hasCard = rp.nums.length || rp.mods.length || rp.x2 || rp.sc;
+      panel = `
+        <div class="live-prompt"><b>${nameOf(rid)}${inF3 ? `：フリップスリー 残り${top.left}枚` : 'の番'}</b>
+          <span class="muted">${inF3 && top.queue.length ? `保留中：${top.queue.map((c) => ACTIONS[c]).join('、')}` : '引いたカードをタップ'}</span></div>
+        <div class="num-grid">
+          ${Array.from({ length: 13 }, (_, n) => `<button class="ncard ${rp.nums.includes(n) ? 'on' : ''}" style="--c:${NUM_COLORS[n]}" data-act="live-num" data-n="${n}">${n}</button>`).join('')}
+        </div>
+        <div class="mod-grid">
+          <button class="mcard x2" data-act="live-x2" ${rp.x2 ? 'aria-disabled="true"' : ''}>×2</button>
+          ${MODS.map((m) => `<button class="mcard" data-act="live-mod" data-m="${m}" ${rp.mods.includes(m) ? 'aria-disabled="true"' : ''}>+${m}</button>`).join('')}
+        </div>
+        <div class="act-grid">
+          <button class="acard freeze" data-act="live-act" data-v="freeze">フリーズ</button>
+          <button class="acard flip3" data-act="live-act" data-v="flip3">フリップ<br>スリー</button>
+          <button class="acard sc" data-act="live-act" data-v="sc">セカンド<br>チャンス</button>
+        </div>
+        ${inF3 ? '' : `<button class="btn block" data-act="live-stay" ${hasCard ? '' : 'disabled'}>ステイ（ここで止める）</button>`}`;
+    }
+    const STATUS = { stay: 'ステイ', bust: 'バースト' }; // フリップ7 はカード欄に表示される
+    return `
+      <header class="topbar">
+        <button class="icon-btn" data-act="go-game" aria-label="戻る">${ICON.back}</button>
+        <h1>ラウンド${ri + 1}</h1>
+        <button class="icon-btn" data-act="live-undo" aria-label="1つ戻す" ${lv.undo.length ? '' : 'disabled'}>${ICON.undo}</button>
+      </header>
+      ${roundModeTabs('live')}
+      <section class="panel live-pad">${panel}</section>
+      <div class="round-list">
+        ${lv.order.map((id, i) => {
+          const p = lv.players[id];
+          const e = liveEntry(p);
+          const seat = g.players.findIndex((x) => x.id === id);
+          return `
+            <div class="rentry ${!lv.done && id === rid ? 'now' : ''} ${p.status === 'active' ? '' : 'out'}">
+              <span class="order" style="background:${seatColor(seat)};color:#fff">${i + 1}</span>
+              <span style="min-width:0">
+                <span class="nm"><b>${nameOf(id)}</b>${i === lv.order.length - 1 ? '<span class="badge-dealer">親</span>' : ''}${p.sc ? '<span class="pill red">2nd</span>' : ''}${STATUS[p.status] ? `<span class="pill ${p.status === 'bust' ? 'red' : 'cream'}">${STATUS[p.status]}</span>` : ''}</span>
+                <span class="detail">${cardChips(e) || '<span class="muted">カードなし</span>'}</span>
+              </span>
+              <span class="score ${p.status === 'bust' ? 'bust' : ''}">${p.status === 'bust' ? '0' : scoreOf(e)}</span>
+            </div>`;
+        }).join('')}
+      </div>`;
+  }
+
   function updateSheetScore() {
     const e = ui.sheet.entry;
     const s = $('#sheet-score');
@@ -728,8 +896,9 @@
     const app = $('#app');
     if ((ui.view === 'game' || ui.view === 'round') && !current) ui.view = 'home';
     if (ui.view === 'round' && !current.draft) ui.view = 'game';
+    if (ui.view === 'live' && !current.draft?.live) ui.view = current.draft ? 'round' : 'game';
     if (ui.view === 'setup' && !ui.setup) initSetup();
-    const views = { home: viewHome, setup: viewSetup, game: viewGame, round: viewRound, history: viewHistory, histDetail: viewHistDetail };
+    const views = { home: viewHome, setup: viewSetup, game: viewGame, round: viewRound, live: viewLive, history: viewHistory, histDetail: viewHistDetail };
     app.innerHTML = (views[ui.view] || viewHome)();
     renderSheet();
   }
@@ -1001,7 +1170,40 @@
       case 'tab': prefs.tab = el.dataset.v; savePrefs(); render(); break;
       case 'sort': prefs.sort = el.dataset.v; savePrefs(); render(); break;
       case 'game-menu': gameMenu(); break;
-      case 'go-round': ensureDraft(); go('round'); break;
+      case 'go-round': {
+        ensureDraft();
+        const d = g.draft;
+        if (prefs.roundMode === 'live' && d.editIndex == null && !d.live && !Object.keys(d.scores).length) { d.live = newLive(g, g.rounds.length); saveCurrent(); }
+        go(d.live ? 'live' : 'round');
+        break;
+      }
+      case 'round-mode': {
+        const d = g.draft;
+        if (el.dataset.v === 'live' && !d.live) {
+          if (Object.keys(d.scores).length && !(await confirmDlg('入力済みの得点をリセットしますか？', '1枚ずつ入力はラウンドの最初から始めます。', 'リセットして始める', 'danger'))) return;
+          d.scores = {};
+          d.live = newLive(g, g.rounds.length);
+        } else if (el.dataset.v === 'player' && d.live) {
+          liveToScores(d.live.done);
+        }
+        prefs.roundMode = el.dataset.v;
+        savePrefs(); saveCurrent();
+        go(d.live ? 'live' : 'round');
+        break;
+      }
+      case 'live-num': liveDo((lv) => liveDraw(lv, { kind: 'num', v: Number(el.dataset.n) })); vibrate(); break;
+      case 'live-mod': if (!el.hasAttribute('aria-disabled')) { liveDo((lv) => liveDraw(lv, { kind: 'mod', v: Number(el.dataset.m) })); vibrate(); } break;
+      case 'live-x2': if (!el.hasAttribute('aria-disabled')) { liveDo((lv) => liveDraw(lv, { kind: 'x2' })); vibrate(); } break;
+      case 'live-act': liveDo((lv) => liveDraw(lv, { kind: 'act', v: el.dataset.v })); vibrate(); break;
+      case 'live-target': liveDo((lv) => liveChoose(lv, el.dataset.pid)); vibrate(); break;
+      case 'live-stay': liveDo((lv) => { lv.players[lv.order[lv.turn]].status = 'stay'; lv.advance = true; }); vibrate(); break;
+      case 'live-undo': {
+        const lv = g.draft.live;
+        const prev = lv.undo.pop();
+        if (prev) { g.draft.live = { ...prev, undo: lv.undo }; saveCurrent(); render(); }
+        break;
+      }
+      case 'live-finish': liveToScores(true); saveCurrent(); go('round'); break;
       case 'edit-round': {
         const i = Number(el.dataset.i);
         if (g.draft && (g.draft.editIndex !== i) && Object.keys(g.draft.scores).length) {
