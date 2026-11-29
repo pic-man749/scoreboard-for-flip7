@@ -688,24 +688,28 @@
   const liveRecipient = (lv) => (liveTop(lv)?.type === 'flip3' ? liveTop(lv).target : lv.order[lv.turn]);
   const liveTargets = (lv, t) => liveActive(lv).filter((id) => t.card !== 'sc' || (id !== t.chooser && !lv.players[id].sc));
 
-  /** カード1枚を受け取る人に適用する。card: {kind:'num'|'mod'|'x2'|'act', v} */
+  const pname = (id) => current.players.find((p) => p.id === id).name;
+
+  /** カード1枚を受け取る人に適用し、起きたことを1文で返す。card: {kind:'num'|'mod'|'x2'|'act', v} */
   function liveDraw(lv, card) {
     const top = liveTop(lv);
     const inF3 = top?.type === 'flip3';
     const id = inF3 ? top.target : lv.order[lv.turn];
     const p = lv.players[id];
+    let msg;
     if (!inF3) lv.advance = true;
     if (card.kind === 'num') {
-      if (!p.nums.includes(card.v)) p.nums.push(card.v);
-      else if (p.sc) p.sc = false; // セカンドチャンスで重複カードと一緒に捨てる
-      else p.status = 'bust';
-      if (p.nums.length >= 7) p.status = 'flip7';
-    } else if (card.kind === 'mod') p.mods.push(card.v);
-    else if (card.kind === 'x2') p.x2 = true;
-    else if (card.v === 'sc' && !p.sc) p.sc = true;
-    else if (inF3 && card.v !== 'sc') top.queue.push(card.v); // 3枚引きの途中のアクションは引き終えてから解決
-    else lv.tasks.push({ type: 'choose', card: card.v, chooser: id });
+      if (!p.nums.includes(card.v)) { p.nums.push(card.v); msg = `${card.v} を獲得`; }
+      else if (p.sc) { p.sc = false; msg = `${card.v} がかぶったが、セカンドチャンスで回避`; } // 重複カードと一緒に捨てる
+      else { p.status = 'bust'; msg = `${card.v} がかぶってバースト！`; }
+      if (p.nums.length >= 7) { p.status = 'flip7'; msg = `${card.v} でフリップ7！`; }
+    } else if (card.kind === 'mod') { p.mods.push(card.v); msg = `+${card.v} を獲得`; }
+    else if (card.kind === 'x2') { p.x2 = true; msg = '×2 を獲得'; }
+    else if (card.v === 'sc' && !p.sc) { p.sc = true; msg = 'セカンドチャンスを獲得'; }
+    else if (inF3 && card.v !== 'sc') { top.queue.push(card.v); msg = `${ACTIONS[card.v]}（3枚引き終えてから処理）`; } // 3枚引きの途中のアクションは引き終えてから解決
+    else { lv.tasks.push({ type: 'choose', card: card.v, chooser: id }); msg = ACTIONS[card.v]; }
     if (inF3) top.left--;
+    return `${pname(id)}：${msg}`;
   }
 
   function liveChoose(lv, target) {
@@ -713,6 +717,16 @@
     if (t.card === 'freeze') lv.players[target].status = 'stay';
     else if (t.card === 'flip3') lv.tasks.push({ type: 'flip3', target, left: 3, queue: [] });
     else lv.players[target].sc = true;
+    return `${ACTIONS[t.card]} → ${pname(target)}${{ freeze: 'はステイ', flip3: 'が3枚引く', sc: 'に渡した' }[t.card]}`;
+  }
+
+  /** 処理のあと、次に何をするかを示す */
+  function liveNext(lv) {
+    const top = liveTop(lv);
+    if (lv.done) return 'ラウンド終了';
+    if (top?.type === 'choose') return `${ACTIONS[top.card]}の相手を選択`;
+    if (top?.type === 'flip3') return `${pname(top.target)}の3枚引き（残り${top.left}枚）`;
+    return `${pname(lv.order[lv.turn])}の番`;
   }
 
   /** 自動で決まる処理（3枚引きの終了、渡せないセカンドチャンス、手番の移動、ラウンド終了）を進める */
@@ -750,10 +764,11 @@
     const { undo, ...snapshot } = lv;
     undo.push(clone(snapshot));
     if (undo.length > 300) undo.shift();
-    fn(lv);
+    const msg = fn(lv);
     liveSettle(lv);
     saveCurrent();
     render();
+    toast(`${msg} → ${liveNext(lv)}`);
   }
 
   /** 1枚ずつ入力の結果をプレイヤーごとの得点データに移す。all=false なら何か持っている人だけ */
@@ -770,7 +785,7 @@
     const g = current;
     const lv = g.draft.live;
     const ri = g.rounds.length;
-    const nameOf = (id) => esc(g.players.find((p) => p.id === id).name);
+    const nameOf = (id) => esc(pname(id));
     const top = liveTop(lv);
     const rid = liveRecipient(lv);
     const rp = lv.players[rid];
@@ -1196,11 +1211,11 @@
       case 'live-x2': if (!el.hasAttribute('aria-disabled')) { liveDo((lv) => liveDraw(lv, { kind: 'x2' })); vibrate(); } break;
       case 'live-act': liveDo((lv) => liveDraw(lv, { kind: 'act', v: el.dataset.v })); vibrate(); break;
       case 'live-target': liveDo((lv) => liveChoose(lv, el.dataset.pid)); vibrate(); break;
-      case 'live-stay': liveDo((lv) => { lv.players[lv.order[lv.turn]].status = 'stay'; lv.advance = true; }); vibrate(); break;
+      case 'live-stay': liveDo((lv) => { lv.players[lv.order[lv.turn]].status = 'stay'; lv.advance = true; return `${pname(lv.order[lv.turn])}：ステイ`; }); vibrate(); break;
       case 'live-undo': {
         const lv = g.draft.live;
         const prev = lv.undo.pop();
-        if (prev) { g.draft.live = { ...prev, undo: lv.undo }; saveCurrent(); render(); }
+        if (prev) { g.draft.live = { ...prev, undo: lv.undo }; saveCurrent(); render(); toast(`1つ戻しました → ${liveNext(g.draft.live)}`); }
         break;
       }
       case 'live-finish': liveToScores(true); saveCurrent(); go('round'); break;
