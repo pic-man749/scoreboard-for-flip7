@@ -345,6 +345,7 @@ table.matrix { border-collapse: separate; border-spacing: 0; min-width: 100%; fo
   border-radius: 5px; border: 2px solid var(--ink); font-size: .72rem; color: var(--white);
   font-weight: 800;
 }
+.mc:not(.mod):not(.x2) { -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; }
 .mc.mod { background: var(--cream); color: var(--ink); }
 .mc.x2 { background: var(--yellow); color: var(--ink); }
 .progress-text { color: var(--white); text-align: center; margin: 6px 0 14px; font-size: .9rem; }
@@ -403,6 +404,7 @@ table.matrix { border-collapse: separate; border-spacing: 0; min-width: 100%; fo
   border: 2.5px solid var(--ink); background: var(--white);
   font-family: var(--font-display); font-weight: 400; font-size: clamp(1.1rem, 5vw, 1.55rem);
   color: var(--c); display: grid; place-items: center;
+  -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; /* 淡い色でも読めるよう、実物と同じく縁取る */
   box-shadow: 0 3px 0 var(--ink);
   transition: transform .1s, box-shadow .1s, background .12s;
   padding: 0;

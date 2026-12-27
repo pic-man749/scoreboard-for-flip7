@@ -13,9 +13,9 @@
   const DEFAULT_TARGET = 200;
   const FLIP7_BONUS = 15;
   const MODS = [2, 4, 6, 8, 10];
-  // 数字カード 0〜12 の色（パッケージのカード扇の色を基調に）
-  const NUM_COLORS = ['#8c7fa8', '#e5533f', '#f28c38', '#d99a0b', '#5cb87a', '#2a9d8f', '#3f8fd6',
-    '#5b3fa8', '#d2569a', '#c2410c', '#0f8a6e', '#1e6fb8', '#7a2e8e'];
+  // 数字カード 0〜12 の色（実物のカードの数字の色に合わせる）
+  const NUM_COLORS = ['#e32a86', '#c4b09e', '#d9e030', '#e5506f', '#55c4c6', '#3fae55', '#b44fae',
+    '#de8480', '#b5de82', '#f0962e', '#e62a33', '#7fa9ea', '#8f8078'];
   const SEAT_COLORS = ['#e5533f', '#f28c38', '#d99a0b', '#5cb87a', '#2a9d8f', '#3f8fd6', '#5b3fa8', '#d2569a'];
 
   const ICON = {
