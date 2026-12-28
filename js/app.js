@@ -1119,9 +1119,13 @@
       saveCurrent(); render(); toast(`目標点を${g.target}点にしました`);
     } else if (choice === 'undo') {
       if (!g.rounds.length) return;
-      if (!(await confirmDlg('最後のラウンドを取り消しますか？', `ラウンド${g.rounds.length}の記録を削除します。`, '取り消す', 'danger'))) return;
+      const nextDraft = g.draft && g.draft.editIndex == null ? g.draft : null; // 次のラウンドの入力途中データ
+      const started = nextDraft && (nextDraft.live?.undo.length > 0 || Object.keys(nextDraft.scores).length > 0);
+      if (!(await confirmDlg('最後のラウンドを取り消しますか？',
+        `ラウンド${g.rounds.length}の記録を削除します。${started ? `\n入力中のラウンド${g.rounds.length + 1}の内容も消えます。` : ''}`, '取り消す', 'danger'))) return;
       g.rounds.pop();
-      if (g.draft && g.draft.editIndex != null && g.draft.editIndex >= g.rounds.length) g.draft = null;
+      // 次のラウンド用の入力は、戻ったラウンドとはディーラーも手番も違うので破棄する。取り消したラウンドの修正中データも同様
+      if (nextDraft || g.draft?.editIndex >= g.rounds.length) g.draft = null;
       saveCurrent(); render(); toast('取り消しました');
     } else if (choice === 'end') {
       const reached = leaderTotal(g) >= g.target;
