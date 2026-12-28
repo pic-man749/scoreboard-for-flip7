@@ -155,6 +155,7 @@
     return Array.from({ length: n }, (_, i) => g.players[(d + 1 + i) % n]); // ディーラーの左隣から、ディーラーが最後
   }
   const leaderTotal = (g) => Math.max(0, ...Object.values(totals(g)));
+  const leaders = (g) => ranking(g).filter((p) => p.rank === 1);
   const seatColor = (i) => SEAT_COLORS[i % SEAT_COLORS.length];
 
   // ================= ダイアログ =================
@@ -995,21 +996,46 @@
     saveCurrent();
     go('game');
     vibrate(20);
-    if (leaderTotal(g) >= g.target) showResult();
+    if (leaderTotal(g) >= g.target) { if (leaders(g).length > 1) showTie(); else showResult(); }
     else toast(wasEdit ? '修正を保存しました' : `ラウンド${g.rounds.length}を記録しました`);
   }
 
+  /** 次のラウンド（または入力途中のラウンド）の入力画面を開く */
+  function enterRound() {
+    const g = current;
+    ensureDraft();
+    const d = g.draft;
+    if (prefs.roundMode === 'live' && d.editIndex == null && !d.live && !Object.keys(d.scores).length) { d.live = newLive(g, g.rounds.length); saveCurrent(); }
+    go(d.live ? 'live' : 'round');
+  }
+
+  /** 目標点に到達したが首位が同点: 勝者は必ず1人なので、決まるまで全員で追加ラウンドを行う */
+  async function showTie() {
+    const g = current;
+    const top = leaders(g);
+    const { value } = await dialog({
+      title: '同点のため追加ラウンド！',
+      body: `${top.map((p) => p.name).join('、')} が${top[0].total}点で並びました。\n勝者が1人に決まるまで、全員で追加のラウンドを行います。`,
+      buttons: [
+        { label: '追加ラウンドへ', value: 'next', cls: 'primary' },
+        { label: '閉じる（スコアを修正する）', value: null, cls: 'ghost' },
+      ],
+    });
+    if (value === 'next') enterRound();
+  }
+
+  /** 単独首位で決着したときの結果表示 */
   async function showResult() {
     const g = current;
     const rk = ranking(g);
-    const winners = rk.filter((p) => p.rank === 1);
+    const winner = rk[0];
     confetti();
     const html = `
       <div class="result">
         <div class="trophy">${ICON.trophy}</div>
-        <div class="muted">${g.target}点到達！ ${winners.length > 1 ? '同点で勝利を分け合います' : '優勝は'}</div>
-        <div class="winner">${winners.map((w) => esc(w.name)).join(' & ')}</div>
-        <div><span class="pill">${winners[0].total}点</span> <span class="pill sky">${g.rounds.length}ラウンド</span></div>
+        <div class="muted">${g.target}点到達！ 優勝は</div>
+        <div class="winner">${esc(winner.name)}</div>
+        <div><span class="pill">${winner.total}点</span> <span class="pill sky">${g.rounds.length}ラウンド</span></div>
         <ol>${rk.map((p) => `<li><span class="rank r${p.rank}">${p.rank}</span><b>${esc(p.name)}</b><span class="pts">${p.total}</span></li>`).join('')}</ol>
       </div>
       <div style="height:16px"></div>`;
@@ -1099,10 +1125,11 @@
       saveCurrent(); render(); toast('取り消しました');
     } else if (choice === 'end') {
       const reached = leaderTotal(g) >= g.target;
-      if (reached) { showResult(); return; }
+      const tied = reached && leaders(g).length > 1;
+      if (reached && !tied) { showResult(); return; }
       const { value } = await dialog({
         title: 'ゲームを終了しますか？',
-        body: `まだ誰も${g.target}点に達していません。現在の順位で履歴に保存します。`,
+        body: `${tied ? '首位が同点で、まだ勝者が決まっていません。' : `まだ誰も${g.target}点に達していません。`}現在の順位で履歴に保存します。`,
         buttons: [{ label: '履歴に保存して終了', value: true, cls: 'primary' }, { label: 'キャンセル', value: false, cls: 'ghost' }],
       });
       if (!value) return;
@@ -1185,13 +1212,7 @@
       case 'tab': prefs.tab = el.dataset.v; savePrefs(); render(); break;
       case 'sort': prefs.sort = el.dataset.v; savePrefs(); render(); break;
       case 'game-menu': gameMenu(); break;
-      case 'go-round': {
-        ensureDraft();
-        const d = g.draft;
-        if (prefs.roundMode === 'live' && d.editIndex == null && !d.live && !Object.keys(d.scores).length) { d.live = newLive(g, g.rounds.length); saveCurrent(); }
-        go(d.live ? 'live' : 'round');
-        break;
-      }
+      case 'go-round': enterRound(); break;
       case 'round-mode': {
         const d = g.draft;
         if (el.dataset.v === 'live' && !d.live) {
