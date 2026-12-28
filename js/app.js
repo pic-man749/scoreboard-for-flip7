@@ -1311,6 +1311,13 @@
       }
       case 'save-entry': {
         const { pid, entry } = ui.sheet;
+        // フリップ7が出た時点でラウンドは終わるので、達成者は1ラウンドに1人だけ
+        const f7Other = isFlip7(entry) && g.players.find((p) => p.id !== pid && isFlip7(g.draft.scores[p.id]));
+        if (f7Other) {
+          const ok = await confirmDlg('フリップ7が2人目です',
+            `${f7Other.name} がすでにフリップ7になっています。\nフリップ7を達成できるのは1ラウンドに1人だけです。入力に間違いがないか確認してください。`, 'このまま記録する', 'danger');
+          if (!ok || ui.sheet?.entry !== entry) return;
+        }
         if (entry.mode === 'direct') entry.direct = Math.max(0, Math.round(Number(entry.direct) || 0));
         g.draft.scores[pid] = entry;
         saveCurrent();
