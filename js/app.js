@@ -98,7 +98,7 @@
   // ================= 得点計算 =================
   const newEntry = () => ({ mode: prefs.inputMode, nums: [], mods: [], x2: false, bust: false, direct: null });
 
-  /** 数字カード合計 →(×2)→ +修正 → フリップ7ボーナス(+15) */
+  /** 数字カード合計 →(×2)→ +スコアカード → フリップ7ボーナス(+15) */
   function scoreOf(e) {
     if (!e || e.bust) return 0;
     if (e.mode === 'direct') return Math.max(0, Math.round(Number(e.direct) || 0));
@@ -152,7 +152,7 @@
   function turnOrder(g, roundIdx) {
     const n = g.players.length;
     const d = dealerIndex(g, roundIdx);
-    return Array.from({ length: n }, (_, i) => g.players[(d + 1 + i) % n]); // ディーラーの左隣から、ディーラーが最後
+    return Array.from({ length: n }, (_, i) => g.players[(d + 1 + i) % n]); // 親の左隣から、親が最後
   }
   const leaderTotal = (g) => Math.max(0, ...Object.values(totals(g)));
   const leaders = (g) => ranking(g).filter((p) => p.rank === 1);
@@ -385,7 +385,7 @@
       </section>
 
       <section class="panel">
-        <h2>名前と席順 <span class="tag">1番目が最初のディーラー</span></h2>
+        <h2>名前と席順 <span class="tag">1番目が最初の親</span></h2>
         <p class="muted" style="margin:-4px 0 10px">番号をドラッグで移動／2つタップで入れ替え</p>
         <div class="names" id="names">${namesHtml(s)}</div>
         <datalist id="known-names">${knownNames().map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
@@ -438,7 +438,7 @@
         <div class="summary">
           <div><div class="k">ラウンド</div><div class="v">${r + 1}</div></div>
           <div><div class="k">目標</div><div class="v">${g.target}</div></div>
-          <div><div class="k">ディーラー</div><div class="v name">${esc(dealer.name)}</div></div>
+          <div><div class="k">親</div><div class="v name">${esc(dealer.name)}</div></div>
         </div>
       </section>
 
@@ -612,7 +612,7 @@
           return `<button class="ncard ${on ? 'on' : ''}" style="--c:${NUM_COLORS[n]}" data-act="num" data-n="${n}" aria-pressed="${on}" ${!on && full ? 'aria-disabled="true"' : ''}>${n}</button>`;
         }).join('')}
       </div>
-      <div class="cards-label"><span>得点修正カード</span></div>
+      <div class="cards-label"><span>スコアカード</span></div>
       <div class="mod-grid">
         <button class="mcard x2 ${e.x2 ? 'on' : ''}" data-act="x2" aria-pressed="${e.x2}">×2</button>
         ${MODS.map((m) => `<button class="mcard ${e.mods.includes(m) ? 'on' : ''}" data-act="mod" data-m="${m}" aria-pressed="${e.mods.includes(m)}">+${m}</button>`).join('')}
@@ -718,7 +718,7 @@
     if (t.card === 'freeze') lv.players[target].status = 'stay';
     else if (t.card === 'flip3') lv.tasks.push({ type: 'flip3', target, left: 3, queue: [] });
     else lv.players[target].sc = true;
-    return `${ACTIONS[t.card]} → ${pname(target)}${{ freeze: 'はステイ', flip3: 'が3枚引く', sc: 'に渡した' }[t.card]}`;
+    return `${ACTIONS[t.card]} → ${pname(target)}${{ freeze: 'はストップ', flip3: 'が3枚引く', sc: 'に渡した' }[t.card]}`;
   }
 
   /** 処理のあと、次に何をするかを示す */
@@ -772,12 +772,12 @@
     toast(`${msg} → ${liveNext(lv)}`);
   }
 
-  /** 1枚ずつ入力の結果をプレイヤーごとの得点データに移す。all=false なら何か持っている人だけ */
+  /** 1枚ずつ入力の結果をプレイヤーごとの得点データに移す。all=false なら何か持っている人とラウンドから抜けた人だけ */
   function liveToScores(all) {
     const d = current.draft;
     d.live.order.forEach((id) => {
       const p = d.live.players[id];
-      if (all || p.nums.length || p.mods.length || p.x2 || p.status === 'bust') d.scores[id] = liveEntry(p);
+      if (all || p.nums.length || p.mods.length || p.x2 || p.status !== 'active') d.scores[id] = liveEntry(p);
     });
     delete d.live;
   }
@@ -801,7 +801,6 @@
         <div class="pick-grid">${liveTargets(lv, top).map((id) => `<button class="btn small" data-act="live-target" data-pid="${id}">${nameOf(id)}</button>`).join('')}</div>`;
     } else {
       const inF3 = top?.type === 'flip3';
-      const hasCard = rp.nums.length || rp.mods.length || rp.x2 || rp.sc;
       panel = `
         <div class="live-prompt"><b>${nameOf(rid)}${inF3 ? `：フリップスリー 残り${top.left}枚` : 'の番'}</b>
           <span class="muted">${inF3 && top.queue.length ? `保留中：${top.queue.map((c) => ACTIONS[c]).join('、')}` : '引いたカードをタップ'}</span></div>
@@ -817,9 +816,9 @@
           <button class="acard flip3" data-act="live-act" data-v="flip3">フリップ<br>スリー</button>
           <button class="acard sc" data-act="live-act" data-v="sc">セカンド<br>チャンス</button>
         </div>
-        ${inF3 ? '' : `<button class="btn block" data-act="live-stay" ${hasCard ? '' : 'disabled'}>ステイ（ここで止める）</button>`}`;
+        ${inF3 ? '' : `<button class="btn block" data-act="live-stay">ストップ（ここで止める）</button>`}`;
     }
-    const STATUS = { stay: 'ステイ', bust: 'バースト' }; // フリップ7 はカード欄に表示される
+    const STATUS = { stay: 'ストップ', bust: 'バースト' }; // フリップ7 はカード欄に表示される
     return `
       <header class="topbar">
         <button class="icon-btn" data-act="go-game" aria-label="戻る">${ICON.back}</button>
@@ -1124,7 +1123,7 @@
       if (!(await confirmDlg('最後のラウンドを取り消しますか？',
         `ラウンド${g.rounds.length}の記録を削除します。${started ? `\n入力中のラウンド${g.rounds.length + 1}の内容も消えます。` : ''}`, '取り消す', 'danger'))) return;
       g.rounds.pop();
-      // 次のラウンド用の入力は、戻ったラウンドとはディーラーも手番も違うので破棄する。取り消したラウンドの修正中データも同様
+      // 次のラウンド用の入力は、戻ったラウンドとは親も手番も違うので破棄する。取り消したラウンドの修正中データも同様
       if (nextDraft || g.draft?.editIndex >= g.rounds.length) g.draft = null;
       saveCurrent(); render(); toast('取り消しました');
     } else if (choice === 'end') {
@@ -1236,7 +1235,7 @@
       case 'live-x2': if (!el.hasAttribute('aria-disabled')) { liveDo((lv) => liveDraw(lv, { kind: 'x2' })); vibrate(); } break;
       case 'live-act': liveDo((lv) => liveDraw(lv, { kind: 'act', v: el.dataset.v })); vibrate(); break;
       case 'live-target': liveDo((lv) => liveChoose(lv, el.dataset.pid)); vibrate(); break;
-      case 'live-stay': liveDo((lv) => { lv.players[lv.order[lv.turn]].status = 'stay'; lv.advance = true; return `${pname(lv.order[lv.turn])}：ステイ`; }); vibrate(); break;
+      case 'live-stay': liveDo((lv) => { lv.players[lv.order[lv.turn]].status = 'stay'; lv.advance = true; return `${pname(lv.order[lv.turn])}：ストップ`; }); vibrate(); break;
       case 'live-undo': {
         const lv = g.draft.live;
         const prev = lv.undo.pop();
